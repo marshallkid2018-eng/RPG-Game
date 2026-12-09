@@ -1,0 +1,1 @@
+FIGHTER,Ilia,110,17

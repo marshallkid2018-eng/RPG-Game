@@ -2,9 +2,13 @@ import java.awt.*;
 import java.awt.event.*;
 import java.awt.geom.Area;
 import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.FileWriter;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.Queue;
+import java.util.Scanner;
 
 import javax.swing.*;
 
@@ -28,12 +32,16 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseListene
     private Moves enemyCurrentMove;
     private long lastStaminaRegen = 0;
     private Boolean enemyAttackLanded = false;
+    private File saveFile;
+    private Boolean win;
 
 
 
 	
 	public Game() {
 		
+        saveFile = new File("save.txt");
+
 		//This is the music
 		Player p = new Player();
 		p.playmusic("track02.wav"); 
@@ -53,9 +61,97 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseListene
          // Initialize key variable
          displayedMoves = new ArrayList<Moves>();
          enemies=setEs();
-
+        win = false;
 
 	}
+
+    public void createSaveFile() {
+
+    try{
+        if(saveFile.createNewFile()) {
+            System.out.println("Save file created: " + saveFile.getName());
+        } else{
+        
+            System.out.println("Save file already exists.");
+        }   
+    }
+    catch(IOException e) {
+            System.out.println("An error occurred.");
+            e.printStackTrace();
+
+    }
+    }
+
+
+    public void readFile() {
+        try{
+            Scanner scanner = new Scanner(saveFile);
+
+           if(!scanner.hasNextLine()) {
+            scanner.close();
+                System.out.println("Save file is empty.");
+                return;
+            }
+
+            enemies.clear(); // Clear existing enemies before reading new ones
+
+            while(scanner.hasNextLine()) {
+                String line = scanner.nextLine();
+                String[] data = line.split(",");
+                System.out.println(line);
+
+                 if(data[0].equals("FIGHTER")){
+                
+
+                    for (Fighters fighter : fighters) {
+                        if (fighter.getClass().getSimpleName().equals(data[1].trim())) {
+                            mainFighter = fighter;
+                            break;
+                        }
+                    }
+
+                    mainFighter.setHealth(Integer.parseInt(data[2].trim()));
+                    mainFighter.setStam(Integer.parseInt(data[3].trim()));
+            }
+            else if (data[0].equals("ENEMY")) {
+               Enemies enemy = createEnemy(data[1].trim());
+                if (enemy != null) {
+                    enemy.setHealth(Integer.parseInt(data[2].trim()));
+                    enemy.setStam(Integer.parseInt(data[3].trim()));
+                    enemies.add(enemy);
+                }
+            }
+
+
+            }
+        
+        
+        scanner.close();}
+        catch(IOException e) {
+            System.out.println("An error occurred.");
+            e.printStackTrace();
+        }
+    }
+
+    public void writeToFile() {
+        try{
+            FileWriter writer = new FileWriter(saveFile);
+            writer.write("FIGHTER," + mainFighter.getClass().getSimpleName() + ","  + mainFighter.getHealth() + "," + mainFighter.getStam() + "\n");
+            
+            for(Enemies enemy : enemies) {
+                writer.write("ENEMY," + enemy.getClass().getSimpleName() + "," + enemy.getHealth() + "," + enemy.getStam() + "\n");
+            }
+             if(loseCheck()) {
+                writer.write("You Lose!");
+            }
+            writer.close();
+            System.out.println("Successfully wrote to the file.");
+        }
+        catch(IOException e) {
+            System.out.println("An error occurred.");
+            e.printStackTrace();
+        }
+    }
 
     public void updateCamera() {
 
@@ -188,23 +284,15 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseListene
     }
 
     if(key == KeyEvent.VK_J &&
-   mainFighter.getStam() >=
-   mainFighter.getMoves().get(0).getStamCost()) {
+   currentMove == null ) {
 
-    currentMove =
-        mainFighter.getMoves().get(0);
-
-    attackLanded = false;
+   startPlayerAttack(0);
 }
 
     if(key == KeyEvent.VK_K &&
-   mainFighter.getStam() >=
-   mainFighter.getMoves().get(1).getStamCost()) {
+   currentMove == null ) {
 
-    currentMove =
-        mainFighter.getMoves().get(1);
-
-    attackLanded = false;
+    startPlayerAttack(1);
 }
     
     if(screen.equals("game")){
@@ -222,10 +310,7 @@ public void keyReleased(KeyEvent e) {
         mainFighter.setDx(0);
     }
 
-    if(key == KeyEvent.VK_J || key == KeyEvent.VK_K) {
-    currentMove = null;
-    attackLanded = false;
-}
+    
 }
 
     @Override
@@ -343,9 +428,19 @@ public void keyReleased(KeyEvent e) {
     // Always draw fighter
     // Draw either idle sprite or attack sprite
 
+    Enemies enemy = enemies.peek();
+
+    if(enemy != null) {
+        updateEnemyAI(enemy);
+        enemy.move();
+        
+    }
+
+    
 if(currentMove == null) {
 
     mainFighter.drawChar(g, screen, cameraX);
+
 
 } else {
 
@@ -360,168 +455,103 @@ if(currentMove == null) {
 }
 
     // Draw enemy if one exists
-    Enemies enemy = enemies.peek();
-
     if(enemy != null) {
-
-        updateEnemyAI(enemy);
-
-    enemy.move();
-
-    if(enemyCurrentMove == null) {
-
-    enemy.drawEnemy(g, screen, cameraX);
-
-}
-else {
-
-    g.drawImage(
-        enemyCurrentMove.getIcon(enemy.isFacingRight()).getImage(),
-        enemy.getX() - cameraX,
-        enemy.getY(),
-        (int)enemy.getW(),
-        (int)enemy.getH(),
-        null
-    );
-}
-
-       if (currentMove != null && !attackLanded && collisionDetection()) {
-       
-        int damage = getStrikeDamage(mainFighter, enemy, currentMove);
-
-        enemy.takeDamage(damage);
-
-        int newStam = getStam(mainFighter, enemy, currentMove);
-
-        mainFighter.setStam(Math.max(0, newStam));
-
-        attackLanded = true;
-
-        if (enemy.isDead()) {
-            enemies.remove();
-            enemyCurrentMove = null;
+        if(enemyCurrentMove == null) {
+            enemy.drawEnemy(g, screen, cameraX);
+        } else {
+            g.drawImage(
+                enemyCurrentMove.getIcon(enemy.isFacingRight()).getImage(),
+                enemy.getX() - cameraX,
+                enemy.getY(),
+                (int)(enemy.getW()),
+                (int)(enemy.getH()),
+                null
+            );
         }
-
     }
 
-    if(enemyCurrentMove != null && !enemyAttackLanded && enemyCollisionDetection()) {
+    if(currentMove != null && !attackLanded && collisionDetection()) {
+        int damage = getStrikeDamage(mainFighter, enemy, currentMove);
+        enemy.takeDamage(damage);
+        attackLanded = true;
+        if(enemy.isDead()) {
+            enemies.remove();
+            enemyCurrentMove = null;
+            enemy=null;
+            mainFighter.setStam(Math.min(20, mainFighter.getStam() + 60));
+            mainFighter.setHealth(Math.min(100, mainFighter.getHealth() + 60));
+            if(enemies.isEmpty()) {
+                win = true;
+            }
+        }
+       
+    }
 
+    if( enemy != null && enemyCurrentMove != null && !enemyAttackLanded && enemyCollisionDetection()) {
         int damage = enemyCurrentMove.getDamage() + enemy.getDamage();
 
         mainFighter.setHealth(Math.max(0, mainFighter.getHealth() - damage));
-
         enemyAttackLanded = true;
-
     }
 
-    // Draw attack sprite
-    
-
-    // UI
     g.setColor(Color.WHITE);
-    g.drawString("Game Screen", 100, 100);
-
+    g.drawString("Game Screen", 20, 20);
     backButtons.get(2).drawQs(g);
-
-    
 
     if(loseCheck()) {
         g.setColor(Color.RED);
-        g.setFont(new Font("Arial", Font.BOLD, 50));
-        g.drawString("You Lose!", screenWidth / 2 - 100, screenHeight / 2);
+        g.setFont(new Font("Arial", Font.BOLD, 30));
+        g.drawString("You Lose!", screenWidth / 2 - 50, screenHeight / 2);
     }
+    
+    int maxHealth = 100;
+    int maxStamina = 20;
 
-    // =====================
-// PLAYER HEALTH BAR
-// =====================
-
-int maxHealth = 100;
-int maxStam = 20;
-
-g.setColor(Color.GRAY);
-g.fillRect(50, 130, 300, 25);
-
-g.setColor(Color.GREEN);
-g.fillRect(
-    50,
-    130,
-    (int)(300 * (mainFighter.getHealth() / (double)maxHealth)),
-    25
-);
-
-g.setColor(Color.WHITE);
-g.drawRect(50, 130, 300, 25);
-g.setFont(new Font("Arial", Font.BOLD, 15));
-g.drawString(
-    "HP: " + mainFighter.getHealth(), 130, 145);
-
-// =====================
-// PLAYER STAMINA BAR
-// =====================
-
-g.setColor(Color.GRAY);
-g.fillRect(50, 150, 300, 15);
-
-g.setColor(Color.CYAN);
-g.fillRect(
-    50,
-    150,
-    (int)(300 * (mainFighter.getStam() / (double)maxStam)),
-    15
-);
-
-g.setColor(Color.WHITE);
-g.drawRect(50, 150, 300, 15);
-
-g.setFont(new Font("Arial", Font.BOLD, 15));
-g.drawString(
-    "Stamina: " + mainFighter.getStam(), 110,  165);
-
-if(enemy != null) {
-
-    // Enemy Health
     g.setColor(Color.GRAY);
-    g.fillRect(screenWidth - 340, 20, 300, 25);
-
-    g.setColor(Color.RED);
-    g.fillRect(
-        screenWidth - 340,
-        20,
-        (int)(300 * (enemy.getHealth() / 100.0)),
-        25);
+    g.fillRect(50, 130, 300, 25); // Health bar
+    g.setColor(Color.GREEN);
+    g.fillRect(50, 130, (int)(300 * ((double)mainFighter.getHealth() / maxHealth)), 25); // Health fill
 
     g.setColor(Color.WHITE);
-    g.drawRect(screenWidth - 340, 20, 300, 25);
+    g.drawRect(50, 130, 300, 25); // Health border
 
+    g.setFont(new Font("Arial", Font.PLAIN, 14));
+    g.drawString("Health: " + mainFighter.getHealth(), 130, 145);
 
-    g.setFont(new Font("Arial", Font.BOLD, 15));
-    g.drawString(
-        "Enemy HP: " + enemy.getHealth(),
-        screenWidth - 250,
-        38
-    );
-
-    // Enemy Stamina
     g.setColor(Color.GRAY);
-    g.fillRect(screenWidth - 340, 55, 300, 15);
-
-    g.setColor(Color.ORANGE);
-    g.fillRect(
-        screenWidth - 340,
-        55,
-        (int)(300 * (enemy.getStam() / 20.0)),
-        15
-    );
+    g.fillRect(50, 160, 300, 25); // Stamina
+    g.setColor(Color.BLUE);
+    g.fillRect(50, 160, (int)(300 * ((double)mainFighter.getStam() / maxStamina)), 25); // Stamina fill
 
     g.setColor(Color.WHITE);
-    g.drawRect(screenWidth - 340, 55, 300, 15);
-    g.setFont(new Font("Arial", Font.BOLD, 15));
-    g.drawString(
-        "Enemy Stamina: " + enemy.getStam(),
-        screenWidth - 250,
-        68
-    );
-}}
+    g.drawRect(50, 160, 300, 25); // Stamina border
+    g.setFont(new Font("Arial", Font.PLAIN, 14));
+    g.drawString("Stamina: " + mainFighter.getStam(), 110, 165);
+
+    enemy = enemies.peek();
+    if(enemy != null) {
+        g.setColor(Color.GRAY);
+        g.fillRect(screenWidth - 350, 130, 300, 25);
+
+        g.setColor(Color.RED);
+        g.fillRect(screenWidth - 350, 130, (int)(300 * (enemy.getHealth() / maxHealth)), 25);
+
+        g.setColor(Color.WHITE);
+        g.drawRect(screenWidth - 350, 130, 300, 25);
+        g.setFont(new Font("Arial", Font.PLAIN, 14));
+        g.drawString("Enemy Health: " + enemy.getHealth(), screenWidth - 270, 145);
+
+        g.setColor(Color.GRAY);
+        g.fillRect(screenWidth - 350, 160, 300, 25);
+        g.setColor(Color.ORANGE);
+        g.fillRect(screenWidth - 350, 160, (int)(300 * (enemy.getStam() / maxStamina)), 25);
+
+        g.setColor(Color.WHITE);
+        g.drawRect(screenWidth - 350, 160, 300, 25);
+        g.setFont(new Font("Arial", Font.PLAIN, 14));
+        g.drawString("Enemy Stamina: " + enemy.getStam(), screenWidth - 270, 175);
+
+    }
 }
 
     private Queue<Enemies> setEs() {
@@ -575,8 +605,7 @@ private int getStam(
    
 private boolean collisionDetection() {
 //System.out.println("calling it at least");
-    boolean collisionDetected = false;
-
+    
     if(currentMove == null || enemies.isEmpty()) {
         return false;
     }
@@ -588,6 +617,8 @@ private boolean collisionDetection() {
         currentMove,
         mainFighter.isFacingRight()
     );
+
+    Rectangle enemyBounds = enemy.getBounds();
 
     return playerAttack.intersects(enemy.getBounds());
     
@@ -619,15 +650,17 @@ private void updateEnemyAI(Enemies enemy) {
     int enemyCenter = enemy.getX() + (int)(enemy.getW() / 2);
 
 
-    int distance = Math.abs(playerCenter - enemyCenter);
+    
 
     if(playerCenter > enemyCenter) {
         enemy.setFacingRight(true);
+        mainFighter.setFacingRight(false);
     } else {
        enemy.setFacingRight(false);
+        mainFighter.setFacingRight(true);
     }
 
-    mainFighter.setFacingRight(playerCenter >= enemyCenter);
+    
 
     int playerRight = mainFighter.getX() + mainFighter.getBounds().width;
 
@@ -636,9 +669,9 @@ private void updateEnemyAI(Enemies enemy) {
     int edgeDistance;
 
     if(enemyCenter > playerCenter) {
-        edgeDistance = mainFighter.getX() - enemyRight;
-    } else {
         edgeDistance = enemy.getX() - playerRight;
+    } else {
+        edgeDistance = mainFighter.getX() - enemyRight;
     }
 
     edgeDistance = Math.max(0, edgeDistance);
@@ -646,28 +679,31 @@ private void updateEnemyAI(Enemies enemy) {
     int attackRange = 0;
 
     for(Moves move : enemy.getMoves()) {
-        attackRange = Math.max(attackRange, move.getRange() * 50);
+        attackRange = Math.max(attackRange, move.getRange() * 5);
     }
 
-    if( edgeDistance > attackRange){
+    if(enemyCurrentMove != null) {
+        enemy.setDx(0);
+        return;
+    }
+
+    if(edgeDistance > attackRange) {
 
         if(enemyCenter > playerCenter) {
             enemy.setDx(-3);
         } else {
             enemy.setDx(3);
         }
+    } else {
+        enemy.setDx(0);
 
-        return;
-}
-
-    enemy.setDx(0);
-
-    if(enemyCurrentMove == null) {
-        enemyAttack(enemy);
+        if(enemyCurrentMove == null) {
+            enemyAttack(enemy);
+        }
     }
 
-    
 }
+
 
 private void enemyAttack(Enemies enemy) {
 
@@ -756,24 +792,21 @@ private Rectangle getAttackBounds( Rectangle attacker, Moves move, boolean isFac
    
     int attackRange = move.getRange() * 50;
 
-    int attackHeight = attacker.height;
-
-
-    int attackY = attacker.y;
+    int overlap = 50;
 
     if(isFacingRight) {
         return new Rectangle(
-            attacker.x + attacker.width,
-            attackY,
-            attackRange,
-            attackHeight
+            attacker.x + attacker.width - overlap,
+            attacker.y,
+            attacker.width + attackRange + overlap,
+            attacker.height
         );
     } else {
         return new Rectangle(
-            attacker.x - attackRange,
-            attackY,
-            attackRange,
-            attackHeight
+            attacker.x - attackRange + overlap,
+            attacker.y,
+            attacker.width + attackRange + overlap,
+            attacker.height
         );
     }
 
@@ -829,6 +862,41 @@ private Rectangle getAttackBounds( Rectangle attacker, Moves move, boolean isFac
         currentMove = null;
     }
 }*/
+
+    private void startPlayerAttack(int moveIndex) {
+       if(moveIndex >= mainFighter.getMoves().size()) {
+        return;
+    }
+        Moves selectedMove = mainFighter.getMoves().get(moveIndex);
+
+        if (mainFighter.getStam() < selectedMove.getStamCost()) {
+            return;
+        }
+
+        mainFighter.setStam(mainFighter.getStam() - selectedMove.getStamCost());
+        currentMove = selectedMove;
+        attackLanded = false;
+
+        Timer timer = new Timer(300, e -> {
+            currentMove = null;
+            attackLanded = false;
+        });
+        
+        timer.setRepeats(false);
+        timer.start();
+
+
+}
+
+    private Enemies createEnemy(String string) {
+       if(string.equals("Jon")) {
+        return new Jon(1000, 500);
+    }
+        if(string.equals("Gable")) {
+        return new Gable(1500, 500);}
+
+        return null;
+}
 
 
 }

@@ -127,9 +127,11 @@ public void drawMoves(Graphics g2d, int fighterX, int fighterY, int fighterW, in
 
     public ImageIcon getIcon(boolean isFacingRight) {
        if(isFacingRight) {
-           return rightIcon != null ? rightIcon : leftIcon;
+        return rightIcon != null ? rightIcon : leftIcon;
+           
        } else {
            return leftIcon != null ? leftIcon : rightIcon;
+           
        }
     }
 
